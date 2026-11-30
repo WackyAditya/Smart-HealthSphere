@@ -1,17 +1,32 @@
 import { GoogleGenAI } from '@google/genai';
 import User from '../models/User.js';
 
-export const generateHealthChatResponse = async (message, history = [], userInfo = null) => {
-  const apiKey = process.env.GEMINI_API_KEY;
+let cachedClient = null;
+let cachedApiKey = null;
+let doctorsCache = { text: null, expiresAt: 0 };
+const modelCooldownUntil = new Map();
 
-  // Retrieve current active doctors and specialties from MongoDB for live context
+const getGenAIClient = (apiKey) => {
+  if (!cachedClient || cachedApiKey !== apiKey) {
+    cachedClient = new GoogleGenAI({ apiKey });
+    cachedApiKey = apiKey;
+  }
+  return cachedClient;
+};
+
+const getDoctorsContext = async () => {
+  const now = Date.now();
+  if (doctorsCache.text && now < doctorsCache.expiresAt) {
+    return doctorsCache.text;
+  }
+
   let doctorsContext = 'Currently registered doctors in Smart HealthSphere:\n';
   try {
     const doctors = await User.find({ role: 'doctor', isApproved: true })
-      .select('name specialization experience consultationFee availability')
+      .select('name specialization experience consultationFee')
       .lean();
     if (doctors && doctors.length > 0) {
-      doctorsContext += doctors.map(d => 
+      doctorsContext += doctors.map(d =>
         `- Dr. ${d.name} (${d.specialization || 'General Medicine'}, ${d.experience || 5}+ yrs experience, Fee: $${d.consultationFee || 100})`
       ).join('\n');
     } else {
@@ -20,6 +35,24 @@ export const generateHealthChatResponse = async (message, history = [], userInfo
   } catch (err) {
     doctorsContext += 'Specialists available across Cardiology, Pediatrics, Dermatology, Neurology, Orthopedics, General Medicine, and Psychiatry.';
   }
+
+  doctorsCache = { text: doctorsContext, expiresAt: now + 60_000 };
+  return doctorsContext;
+};
+
+export const generateHealthChatResponse = async (message, history = [], userInfo = null) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey || apiKey.trim() === '') {
+    // Intelligent local fallback if API key is not yet configured in .env
+    return {
+      reply: `👋 **Smart HealthSphere Concierge**\n\n• **Find a Doctor:** Browse specialists in our [Directory](/doctors).\n• **AI Triage:** Launch symptom triage on the homepage.\n• **Telemedicine:** Join 1-click video consultations.\n• **EHR Vault:** View your AES-256 encrypted medical records.`,
+      isFallback: true
+    };
+  }
+
+  // Retrieve current active doctors and specialties from MongoDB (cached 60s for low latency)
+  const doctorsContext = await getDoctorsContext();
 
   const systemInstruction = `
 You are "HealthSphere AI Concierge", a focused medical & healthcare assistant for the Smart HealthSphere platform.
@@ -42,16 +75,8 @@ ${doctorsContext}
    - Suggest seeing a doctor for prescriptions/diagnosis.
 `;
 
-  if (!apiKey || apiKey.trim() === '') {
-    // Intelligent local fallback if API key is not yet configured in .env
-    return {
-      reply: `👋 **Smart HealthSphere Concierge**\n\n• **Find a Doctor:** Browse specialists in our [Directory](/doctors).\n• **AI Triage:** Launch symptom triage on the homepage.\n• **Telemedicine:** Join 1-click video consultations.\n• **EHR Vault:** View your AES-256 encrypted medical records.`,
-      isFallback: true
-    };
-  }
-
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = getGenAIClient(apiKey);
 
     // Format conversation history for GenAI SDK
     const contents = [];
@@ -74,15 +99,18 @@ ${doctorsContext}
       parts: [{ text: message }]
     });
 
-    // Use supported, active Gemini models (cascade with graceful fallback)
-    const candidateModels = [
-      'gemini-3.5-flash',
-      'gemini-flash-lite-latest',
-      'gemini-3.8-flash',
-      'gemini-3.7-flash',
+    // Fastest, lowest-latency models first; temporarily skip models returning 503/429/404
+    const allModels = [
       'gemini-3.5-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
       'gemini-flash-latest'
     ];
+    const now = Date.now();
+    const activeModels = allModels.filter(m => (modelCooldownUntil.get(m) || 0) <= now);
+    const candidateModels = activeModels.length > 0 ? activeModels : allModels;
+
     let response = null;
     let lastErr = null;
 
@@ -93,13 +121,16 @@ ${doctorsContext}
           config: {
             systemInstruction: systemInstruction,
             temperature: 0.2,
-            maxOutputTokens: 500,
+            maxOutputTokens: 350,
           },
           contents: contents,
         });
         if (response && response.text) break;
       } catch (err) {
         lastErr = err;
+        if (err?.status === 503 || err?.status === 429 || err?.status === 404) {
+          modelCooldownUntil.set(mod, Date.now() + 120_000);
+        }
       }
     }
 
