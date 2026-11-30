@@ -1,8 +1,8 @@
 # Healthcare Management System
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-ShipStatic-brightgreen.svg)](https://tethered-neon-47vmd3y.shipstatic.com)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-ShipStatic-brightgreen.svg)](https://piercing-wisp-tj48u6e.shipstatic.com)
 
-**Live Demo URL:** [https://tethered-neon-47vmd3y.shipstatic.com](https://tethered-neon-47vmd3y.shipstatic.com)
+**Live Demo URL:** [https://piercing-wisp-tj48u6e.shipstatic.com](https://piercing-wisp-tj48u6e.shipstatic.com)
 
 ## 11. Security and Production Notes
 For a real healthcare product, add the following before production:

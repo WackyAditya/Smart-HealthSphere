@@ -7,7 +7,7 @@ const getBaseURL = () => {
   }
   // When running on public deployment (ShipStatic, custom domain, etc.)
   // Connected via secure Cloudflare Tunnel
-  return import.meta.env.VITE_PUBLIC_API_URL || 'https://purchase-kind-blvd-forget.trycloudflare.com/api';
+  return import.meta.env.VITE_PUBLIC_API_URL || 'https://wines-never-film-praise.trycloudflare.com/api';
 };
 
 const api = axios.create({

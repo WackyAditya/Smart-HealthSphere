@@ -57,8 +57,9 @@ export const connectDB = async () => {
     });
     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
     await seedInitialUsers();
+    return conn;
   } catch (error) {
-    console.error(`⚠️ Error connecting to primary MongoDB (${primaryUri}): ${error.message}`);
+    console.error(`\n❌ Error connecting to primary MongoDB (${primaryUri}): ${error.message}`);
     
     if (primaryUri !== fallbackUri) {
       try {
@@ -69,15 +70,17 @@ export const connectDB = async () => {
         });
         console.log(`✅ Fallback MongoDB Connected: ${conn.connection.host}`);
         await seedInitialUsers();
-        return;
+        return conn;
       } catch (fallbackError) {
         console.error(`❌ Fallback MongoDB connection failed: ${fallbackError.message}`);
       }
     }
 
-    if (process.env.NODE_ENV === 'production') {
-      process.exit(1);
-    }
+    console.error(`\n💡 To fix this:`);
+    console.error(`   • If using local MongoDB on macOS: run 'brew services start mongodb-community'`);
+    console.error(`   • If using MongoDB Atlas: check your MONGO_URI in backend/.env and whitelist your IP.\n`);
+
+    throw error;
   }
 };
 
